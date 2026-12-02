@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lineputscript"
+version = "1.1.0"
+description = "Python SDK for the LinePutScript (LPS) data format"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "LinePutScript Contributors" },
+]
+keywords = [
+    "lps",
+    "lineputscript",
+    "vpet",
+    "parser",
+    "data-format",
+    "hierarchical",
+    "key-value",
+    "structured-text",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/YIYuNCU/LinePutScript/tree/Python#readme"
+Repository = "https://github.com/YIYuNCU/LinePutScript.git"
+Issues = "https://github.com/YIYuNCU/LinePutScript/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lineputscript"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
