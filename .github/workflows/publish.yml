@@ -1,0 +1,131 @@
+name: Publish to PyPI
+
+# Publishing is triggered by pushing a version tag that matches pyproject.toml,
+# for example:  git tag py-v1.1.0 && git push origin py-v1.1.0
+# (Prefer the `py-v*` prefix to avoid colliding with the JS branch's `v*` tags;
+# `v*` tags on this branch are also accepted.)
+# A manual run (workflow_dispatch) only builds & validates unless "publish" is ticked.
+on:
+  push:
+    tags:
+      - 'py-v*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Really publish to PyPI (otherwise build & check only)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-python-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Unit tests
+        run: uv run pytest -v
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Smoke test the built wheel
+        run: |
+          uv run --isolated --no-project --with dist/*.whl python - <<'EOF'
+          from dataclasses import dataclass
+          import lineputscript as lps
+
+          doc = lps.LPS("cfg#main:|num#42:|flag#True:|hello/nworld")
+          assert doc.find_line("cfg")[lps.gint("num")] == 42
+          assert doc.find_line("cfg")[lps.gbol("flag")] is True
+          assert doc.find_line("cfg").text_display == "hello\nworld"
+          assert doc.to_string() == "cfg#main:|num#42:|flag#True:|hello/nworld"
+
+          @dataclass
+          class Item:
+              Name: str = ""
+              Count: int = 0
+
+          serialized = lps.LPSConvert.serialize_object(Item("test", 7))
+          restored = lps.LPSConvert.deserialize_object(serialized, Item)
+          assert restored == Item("test", 7)
+          print("Smoke test passed for lineputscript", lps.__version__)
+          EOF
+
+  publish:
+    name: Publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # PyPI Trusted Publishing (OIDC) & PEP 740 attestations
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+          enable-cache: true
+
+      - name: Verify version consistency
+        run: |
+          uv run python - <<'EOF'
+          import os
+          import sys
+          import tomllib
+          import lineputscript
+
+          with open("pyproject.toml", "rb") as f:
+              pkg_ver = tomllib.load(f)["project"]["version"]
+
+          if lineputscript.__version__ != pkg_ver:
+              print(f"::error::__version__ ({lineputscript.__version__}) != pyproject.toml ({pkg_ver})")
+              sys.exit(1)
+
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("refs/tags/"):
+              tag_ver = ref_name.removeprefix("py-v").removeprefix("v")
+              if tag_ver != pkg_ver:
+                  print(f"::error::Tag {ref_name} does not match pyproject.toml version {pkg_ver}")
+                  sys.exit(1)
+          print(f"Verified version {pkg_ver}")
+          EOF
+
+      - name: Build distributions
+        run: uv build
+
+      - name: Validate distributions
+        run: |
+          ls -lh dist/
+          uvx twine check --strict dist/*
+
+      - name: Publish (dry run)
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        run: |
+          echo "Dry run complete: distributions built and validated, skipping PyPI upload."
+
+      - name: Publish to PyPI
+        if: github.event_name == 'push' || inputs.publish
+        # No token is used: PyPI Trusted Publishing (OIDC) authenticates this workflow run.
+        uses: pypa/gh-action-pypi-publish@release/v1
